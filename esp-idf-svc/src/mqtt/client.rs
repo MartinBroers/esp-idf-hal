@@ -126,7 +126,8 @@ pub struct MqttClientConfiguration<'a> {
     #[cfg(all(esp_idf_esp_tls_psk_verification, feature = "alloc"))]
     pub psk: Option<Psk<'a>>,
     // pub alpn_protos: &'a [&'a str],
-    // pub use_secure_element: bool,
+    /// The client key lives in a secure element that ESP-TLS drives
+    pub use_secure_element: bool,
 }
 
 impl Default for MqttClientConfiguration<'_> {
@@ -175,6 +176,7 @@ impl Default for MqttClientConfiguration<'_> {
 
             #[cfg(all(esp_idf_esp_tls_psk_verification, feature = "alloc"))]
             psk: None,
+            use_secure_element: false,
         }
     }
 }
@@ -363,7 +365,10 @@ impl<'a> TryFrom<&'a MqttClientConfiguration<'a>>
             return Err(EspError::from_infallible::<ESP_ERR_INVALID_ARG>());
         }
 
-        let has_private_key = conf.private_key.is_some() || conf.hw_private_key.is_some();
+        // With a secure element the certificate comes without a private key
+        let has_private_key = conf.private_key.is_some()
+            || conf.hw_private_key.is_some()
+            || conf.use_secure_element;
 
         if let (Some(cert), true) = (conf.client_certificate, has_private_key) {
             c_conf.credentials.authentication.certificate = cert.as_esp_idf_raw_ptr() as _;
@@ -378,6 +383,10 @@ impl<'a> TryFrom<&'a MqttClientConfiguration<'a>>
                     c_conf.credentials.authentication.key_password_len = pass.len() as _;
                 }
             }
+        }
+
+        if conf.use_secure_element {
+            c_conf.credentials.authentication.use_secure_element = true;
         }
 
         if let Some(outbox_limit) = conf.outbox_limit {
